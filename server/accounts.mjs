@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile, rename, chmod, rm, lstat } from 'node:fs/pr
 import path from 'node:path';
 import { CodexAdapter, checkCodex } from './codex.mjs';
 import { fingerprint, readPrivate, authIdentity, sameIdentity } from './credentials.mjs';
+import { normalizePurchasedAt } from '../public/purchase-date.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -49,6 +50,11 @@ export function validateName(value) {
   return value.trim();
 }
 
+function validatePurchasedAt(value) {
+  try { return normalizePurchasedAt(value); }
+  catch { throw new HttpError(400, '购入日期无效，请选择有效日期或填写对应单位的 Unix 时间戳。'); }
+}
+
 function publicAccount(account) {
   return {
     id: account.id, name: account.name, email: account.email, planType: account.planType,
@@ -56,6 +62,7 @@ function publicAccount(account) {
     duplicateOf: account.duplicateOf ?? null,
     groupId: account.groupId ?? DEFAULT_GROUP,
     order: account.order ?? 0,
+    purchasedAt: account.purchasedAt ?? null,
     createdAt: account.createdAt, rateLimits: account.rateLimits,
     login: account.login ? { ...account.login } : null,
   };
@@ -119,6 +126,7 @@ export class AccountManager {
           status: item.email ? 'connected' : 'disconnected', error: null, login: null,
           groupId: this.groups.has(item.groupId) ? item.groupId : DEFAULT_GROUP,
           order: Number.isSafeInteger(item.order) && item.order >= 0 ? item.order : this.accounts.size,
+          purchasedAt: normalizePurchasedAt(item.purchasedAt),
           lastUpdatedAt: stringOrNull(item.lastUpdatedAt), createdAt: stringOrNull(item.createdAt) ?? new Date().toISOString(), rateLimits,
         });
         await this.prepareHome(item.id);
@@ -192,21 +200,25 @@ export class AccountManager {
     return next;
   }
 
-  async add(name) {
+  async add(name, purchasedAt = null) {
     const validName = validateName(name);
+    const validPurchasedAt = validatePurchasedAt(purchasedAt);
     if (this.accounts.size >= 100) throw new HttpError(400, '最多管理 100 个账号。');
     const id = randomUUID();
     const order = Math.max(-1, ...[...this.accounts.values()].map(account => account.order)) + 1;
-    const account = { id, name: validName, groupId: DEFAULT_GROUP, order, email: null, planType: null, status: 'disconnected', error: null, lastUpdatedAt: null, createdAt: new Date().toISOString(), rateLimits: [], login: null };
+    const account = { id, name: validName, purchasedAt: validPurchasedAt, groupId: DEFAULT_GROUP, order, email: null, planType: null, status: 'disconnected', error: null, lastUpdatedAt: null, createdAt: new Date().toISOString(), rateLimits: [], login: null };
     await this.prepareHome(id);
     this.accounts.set(id, account);
     await this.persist();
     return publicAccount(account);
   }
 
-  async rename(id, name) {
+  async rename(id, name, purchasedAt) {
     const account = this.get(id);
-    account.name = validateName(name);
+    const validName = validateName(name);
+    const validPurchasedAt = purchasedAt === undefined ? account.purchasedAt ?? null : validatePurchasedAt(purchasedAt);
+    account.name = validName;
+    account.purchasedAt = validPurchasedAt;
     await this.persist();
     return publicAccount(account);
   }

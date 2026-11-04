@@ -56,6 +56,53 @@ test('add, rename, persistence, directory permissions and isolated deletion',asy
     const restored=await new AccountManager(f.opts).init();await restored.startup;assert.equal(restored.state().accounts.length,1);assert.equal(restored.state().accounts[0].name,'备用');await restored.close();
   }finally{await f.cleanup();}
 });
+test('purchase dates are optional, survive restart and refresh, and can be edited or cleared',async()=>{
+  const f=await fixture();try{
+    const iso='2026-11-05T02:30:45.123Z';
+    const a=await f.manager.add('Purchased',iso),legacy=await f.manager.add('Legacy');
+    assert.equal(a.purchasedAt,iso);assert.equal(legacy.purchasedAt,null);
+    await f.manager.refresh(a.id);
+    await f.manager.rename(a.id,'Renamed');
+    assert.equal(f.manager.get(a.id).purchasedAt,iso);
+    await f.manager.close();
+    const saved=JSON.parse(await readFile(f.manager.metadataPath,'utf8'));
+    delete saved.accounts.find(item=>item.id===legacy.id).purchasedAt;
+    await writeFile(f.manager.metadataPath,JSON.stringify(saved));
+    const restored=await new AccountManager(f.opts).init();
+    try{
+      await restored.startup;
+      assert.equal(restored.state().accounts.find(item=>item.id===a.id).purchasedAt,iso);
+      assert.equal(restored.state().accounts.find(item=>item.id===legacy.id).purchasedAt,null);
+      await restored.rename(legacy.id,'Filled',iso);
+      assert.equal(restored.get(legacy.id).purchasedAt,iso);
+      await restored.rename(a.id,'Cleared',null);
+      assert.equal(restored.get(a.id).purchasedAt,null);
+      await restored.remove(legacy.id);
+      const final=JSON.parse(await readFile(restored.metadataPath,'utf8'));
+      assert.equal(final.accounts.length,1);assert.equal(final.accounts[0].purchasedAt,null);
+    }finally{await restored.close();}
+  }finally{await f.cleanup();}
+});
+test('purchase date API rejects invalid writes atomically and preserves omitted dates on rename',async()=>{
+  const f=await fixture(),app=await createApp(f.opts),url=await app.listen(0);
+  const request=(endpoint,method,body)=>fetch(url+endpoint,{method,headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  try{
+    const iso='2026-11-05T02:30:00.000Z';
+    const created=await request('/api/accounts','POST',{name:'Original',purchasedAt:iso});
+    assert.equal(created.status,201);const account=(await created.json()).account;assert.equal(account.purchasedAt,iso);
+    const endpoint=`/api/accounts/${account.id}`;
+    for(const purchasedAt of ['',true,1793845800000,{},'2026-02-29T00:00:00.000Z','2026-11-05T10:30:00+08:00','<img>']){
+      assert.equal((await request('/api/accounts','POST',{name:'Invalid',purchasedAt})).status,400);
+      assert.equal((await request(endpoint,'PATCH',{name:'Must not change',purchasedAt})).status,400);
+      assert.equal(app.manager.get(account.id).name,'Original');
+      assert.equal(app.manager.get(account.id).purchasedAt,iso);
+      assert.equal(app.manager.state().accounts.length,1);
+    }
+    const renamed=await request(endpoint,'PATCH',{name:'Renamed'});assert.equal((await renamed.json()).account.purchasedAt,iso);
+    const cleared=await request(endpoint,'PATCH',{name:'Cleared',purchasedAt:null});assert.equal((await cleared.json()).account.purchasedAt,null);
+    const blank=await request('/api/accounts','POST',{name:'Optional'});assert.equal((await blank.json()).account.purchasedAt,null);
+  }finally{await app.close();await f.cleanup();}
+});
 test('login lock, device flow, cancel and successful login notification',async()=>{
   const f=await fixture();try{
     const a=await f.manager.add('A'),b=await f.manager.add('B');

@@ -1,6 +1,23 @@
 // Translation keys are the original Chinese copy. Account names and API data
 // are interpolated at the call site and never used as translation keys.
 export const dynamicMessages = {
+  '购入日期（选填）': 'Purchase date (optional)',
+  '购入日期输入方式': 'Purchase date input method',
+  '日期时间（UTC+8）': 'Date & time (UTC+8)',
+  'Unix 时间戳（秒）': 'Unix timestamp (seconds)',
+  'Unix 时间戳（毫秒）': 'Unix timestamp (milliseconds)',
+  '购入日期和时间（UTC+8）': 'Purchase date and time (UTC+8)',
+  '购入时间戳': 'Purchase timestamp',
+  '输入 Unix 时间戳': 'Enter a Unix timestamp',
+  '日期控件按 UTC+8 输入；时间戳请选择秒或毫秒。': 'The date picker uses UTC+8. For timestamps, select seconds or milliseconds.',
+  '留空则不显示购入日期。': 'Leave blank to hide the purchase date.',
+  '请选择有效日期，或检查时间戳和所选单位。': 'Choose a valid date, or check the timestamp and selected unit.',
+  '购入：{time}（UTC+8）': 'Purchased: {time} (UTC+8)',
+  '购入：{time}': 'Purchased: {time}',
+  '编辑账号': 'Edit account',
+  '修改备注名称或购入日期，留空可清除购入日期。': 'Edit the account name or purchase date. Leave the date blank to remove it.',
+  '保存修改': 'Save changes',
+  '账号信息已更新': 'Account details updated',
   '自定义顺序': 'Custom order',
   '在自定义顺序下拖动账号，可调整排序或移至其他分组。': 'In Custom order, drag accounts to reorder or move them to another group.',
   '拖动排序，或按 Alt+↑／↓ 调整顺序': 'Drag to reorder, or press Alt+↑ / ↓',

@@ -26,3 +26,19 @@
 .organization-hint{margin:0;padding:0 24px 14px;color:#a2a5b7;font-size:10px;line-height:1.7}.drag-handle{display:grid;place-items:center;flex-shrink:0;padding:2px;color:#bab5ca;border-radius:4px;cursor:grab;width:20px;min-height:30px}.drag-handle svg{width:13px;height:18px}.drag-handle:hover:not(:disabled){color:#8c72c6;background:#f3eefb}.drag-handle:disabled{cursor:default;opacity:.35}.account-table tr[draggable="false"]{cursor:default}.group-header.drag-over{background:#eee8fc;outline:2px dashed #c7b8eb;outline-offset:-3px}.group-list .account-table td:first-child{padding-left:12px}.group-toggle{flex:1}.group-body .account-table{table-layout:fixed}.group-body .account-table td{overflow-wrap:anywhere}.account-group-picker select{min-width:0;width:100%;max-width:112px}.section-title-actions .text-button{display:flex;align-items:center;gap:5px}
 @media(max-width:700px){.organization-hint{padding:0 15px 13px}.group-list{padding:0 10px 10px;gap:10px}.group-header{padding:6px 10px}.group-toggle strong{font-size:11px}.group-header .count-badge{font-size:9px}.section-title{gap:10px;flex-wrap:wrap}.section-title-actions{gap:12px}.account-group-picker{font-size:9px;gap:5px;flex-wrap:wrap}.account-group-picker select{font-size:10px;max-width:100px;padding:5px;flex:1 1 60px}.group-body .account-table tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.group-body .identity{gap:7px}.group-body .account-table td:first-child{padding-right:57px!important}.group-body .identity>.avatar{display:none}.drag-handle{width:18px;min-height:35px}.group-body .account-table td{min-width:0}}
 .account-group-picker>span{white-space:nowrap;flex-shrink:0}
+
+/* Optional purchase dates stay at the lower left of desktop rows and mobile cards. */
+.account-identity-cell{position:relative}
+.group-body .has-purchase .account-identity-cell{padding-bottom:54px!important}
+.account-purchase{position:absolute;left:12px;right:12px;bottom:21px;display:flex;align-items:flex-start;gap:5px;color:#8b91a3;font-size:9px;line-height:1.6}
+.account-purchase svg{width:12px;height:12px;margin-top:1px}
+.account-purchase time{white-space:nowrap;font-variant-numeric:tabular-nums}
+#purchase-fields{margin-top:20px}
+#purchase-fields .field-label{margin:0 0 9px}
+#purchase-fields .text-input{min-width:0;max-width:100%}
+#purchase-fields:not([hidden]) + #login-methods{margin-top:20px}
+#purchase-fields:not([hidden]) + #login-methods .field-label{margin-top:0}
+#purchase-mode{margin-bottom:8px}
+.field-hint{margin:8px 0 0;color:#9296a7;font-size:10px;line-height:1.6}
+.field-hint.invalid{color:#c85f65}
+@media(max-width:700px){.group-body .account-table tr.has-purchase{padding-bottom:49px}.group-body .has-purchase .account-identity-cell{position:static;padding-bottom:0!important}.account-purchase{left:15px;right:15px;bottom:16px}}

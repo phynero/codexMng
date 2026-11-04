@@ -1,6 +1,7 @@
 // Translate only messages supplied by the API. Account names and other user
 // content must never be passed through this function.
 export const serverMessages = Object.freeze({
+  '购入日期无效，请选择有效日期或填写对应单位的 Unix 时间戳。': 'Invalid purchase date. Choose a valid date or enter a Unix timestamp in the selected unit.',
   '分组名称须为 1–40 个字符。': 'Group names must contain 1–40 characters.',
   '分组不存在，请刷新页面。': 'Group not found. Refresh the page.',
   '分组名称已存在。': 'A group with this name already exists.',

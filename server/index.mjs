@@ -72,7 +72,7 @@ export async function createApp(options = {}) {
           if (!desktop) throw new HttpError(409, '桌面切换未启用。');
           return json(res, 202, { desktop: await desktop.restore(body.confirmRestart) });
         }
-        if (req.method === 'POST' && pathname === '/api/accounts') return json(res, 201, { account: await manager.add(body.name) });
+        if (req.method === 'POST' && pathname === '/api/accounts') return json(res, 201, { account: await manager.add(body.name, body.purchasedAt) });
         if (req.method === 'POST' && pathname === '/api/groups') { await manager.addGroup(body.name); return json(res, 201, manager.state()); }
         const groupMatch = pathname.match(/^\/api\/groups\/(default|[a-f0-9-]+)$/i);
         if (groupMatch) {
@@ -89,7 +89,7 @@ export async function createApp(options = {}) {
           if (!desktop) throw new HttpError(409, '桌面切换未启用。');
           return json(res, 202, { desktop: await desktop.activate(id, body.confirmRestart) });
         }
-        if (req.method === 'PATCH' && !action) return json(res, 200, { account: await manager.rename(id, body.name) });
+        if (req.method === 'PATCH' && !action) return json(res, 200, { account: await manager.rename(id, body.name, body.purchasedAt) });
         if (req.method === 'DELETE' && !action) { await manager.remove(id); return json(res, 200, { ok: true }); }
         if (req.method === 'POST' && action === 'login') return json(res, 200, { account: await manager.login(id, body.method ?? 'browser') });
         if (req.method === 'POST' && action === 'cancel-login') return json(res, 200, { account: await manager.cancelLogin(id) });

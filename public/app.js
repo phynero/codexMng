@@ -1,5 +1,6 @@
 import { t, getLanguage, setLanguage, LANGUAGE_KEY, applyTranslations, message, message as localizeMessage } from './i18n.mjs';
 import { remaining, windowLabel, windowPair, isExpired, countdown, accountHealth, nearestResets, formatReset, escapeHtml as esc } from './lib.mjs';
+import { parsePurchaseInput, purchaseInputValue, formatPurchaseDate } from './purchase-date.mjs';
 
 const icons = {
   grip:'<circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/>',
@@ -33,6 +34,7 @@ let expandedGroups = readExpandedGroups();
 let state = { accounts: [], groups: [{ id: DEFAULT_GROUP, name: null }], health: {}, pollIntervalMs: 60000 };
 let loaded = false, disconnected = false, demo = false, demoAccounts = [], filter = 'all', search = '', sort = 'created';
 let editingId = null, formMode = 'add', loginId = null, deletingId = null, signature = '', fetchPending = false, toastTimer;
+let purchaseMode = 'date';
 let desktopAction = null, desktopSubmitting = false, desktopRefreshing = false;
 let groupMode = 'add', editingGroupId = null, deletingGroupId = null, draggingAccountId = null;
 let organizationPending = false, stateRevision = 0;
@@ -163,9 +165,10 @@ function rowMarkup(account, index) {
   const switchDisabled = isCurrent || !desktop?.canSwitch || desktopJobActive(desktop) || desktopSubmitting || (!demo && disconnected);
   const switchTitle = isCurrent ? t("本机已保存此账号的登录信息") : !desktop?.canSwitch ? message(desktop?.reason) || t("桌面客户端暂时不可切换") : t("切换账号并重新启动桌面客户端");
   const switchButton = account.status === 'connected' ? `<div class="account-switch"><button class="switch-account" data-action="activate" data-id="${esc(account.id)}" title="${esc(switchTitle)}" ${switchDisabled ? 'disabled' : ''}>${icon(isCurrent ? 'check' : 'monitor')}${isCurrent ? t("当前账号") : t("切换到桌面端")}</button></div>` : '';
+  const purchase = account.purchasedAt ? `<div class="account-purchase" title="${esc(t('购入：{time}（UTC+8）', { time: purchaseInputValue(account.purchasedAt).replace('T', ' ') }))}">${icon('clock')}<span>${t('购入：{time}', { time: `<time datetime="${esc(account.purchasedAt)}">${esc(formatPurchaseDate(account.purchasedAt))}</time>` })}</span></div>` : '';
   const selected = account.rateLimits?.length > 1 ? `<select class="bucket-select" data-account="${esc(account.id)}" aria-label="${esc(t('选择 {name} 的额度类型', { name: account.name }))}">${account.rateLimits.map(b => `<option value="${esc(b.id)}" ${b.id === bucket.id ? 'selected' : ''}>${esc(b.name || b.id)}</option>`).join('')}</select>` : '';
   const action = (act,i,label,cls='') => `<button class="icon-button ${cls}" data-action="${act}" data-id="${esc(account.id)}" title="${label}" aria-label="${label} ${esc(account.name)}" ${refreshing.has(account.id) && act === 'refresh' ? 'disabled' : ''}>${icon(i)}</button>`;
-  return `<tr data-account-row="${esc(account.id)}" data-group-id="${esc(groupFor(account).id)}" draggable="${!demo && !organizationPending && !disconnected && sort === 'created'}" tabindex="-1"><td><div class="identity"><button class="drag-handle" data-id="${esc(account.id)}" title="${t('拖动排序，或按 Alt+↑／↓ 调整顺序')}" aria-label="${esc(t('调整 {name} 的顺序', { name: account.name }))}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">${icon('grip')}</button><span class="avatar" style="background:${bg};color:${fg}">${esc(Array.from(account.name)[0]?.toUpperCase() || 'C')}</span><div class="identity-main"><div class="account-name" title="${esc(account.name)}">${esc(account.name)}</div><div class="account-email" title="${esc(account.email || '')}">${esc(account.email || (health === 'connecting' ? t("正在等待官方授权…") : t("连接后显示账号邮箱")))}</div><span class="plan-badge ${account.planType === 'pro' ? 'pro' : ''}">${esc(account.planType ? account.planType.toUpperCase() : t("未连接"))}</span>${isCurrent ? `<span class="desktop-current-badge" title="${t("根据本机保存的登录信息识别")}">${t("桌面端当前账号")}</span>` : ''}${selected}</div></div></td><td>${quotaMarkup(short,t("5 小时额度"))}</td><td>${quotaMarkup(week,t("每周额度"))}</td><td><span class="status-pill ${health}"><span class="status-dot"></span>${account.duplicateOf ? t("重复账号") : statusNames()[health]}</span><div class="last-updated" data-updated="${esc(account.lastUpdatedAt || '')}">${ago(account.lastUpdatedAt)}</div>${account.error ? `<div class="error-text">${esc(message(account.error))}${duplicateMarkup(account)}</div>` : ''}</td><td><div class="row-actions">${action('refresh','refresh',t("刷新额度"),refreshing.has(account.id) ? 'spinning' : '')}${action('edit','edit',t("重命名"))}${action('delete','trash',t("移除账号"),'delete')}</div><label class="account-group-picker"><span>${t('分组')}</span><select data-action="move-group" data-id="${esc(account.id)}" aria-label="${esc(t('{name} 的分组', { name: account.name }))}">${groupOptions(account)}</select></label>${switchButton}<div class="account-connect"><button data-action="connect" data-id="${esc(account.id)}">${health === 'connecting' ? t("继续授权") : health === 'disconnected' || health === 'error' ? t("连接账号") : t("重新连接")}</button></div></td></tr>`;
+  return `<tr class="${purchase ? 'has-purchase' : ''}" data-account-row="${esc(account.id)}" data-group-id="${esc(groupFor(account).id)}" draggable="${!demo && !organizationPending && !disconnected && sort === 'created'}" tabindex="-1"><td class="account-identity-cell"><div class="identity"><button class="drag-handle" data-id="${esc(account.id)}" title="${t('拖动排序，或按 Alt+↑／↓ 调整顺序')}" aria-label="${esc(t('调整 {name} 的顺序', { name: account.name }))}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">${icon('grip')}</button><span class="avatar" style="background:${bg};color:${fg}">${esc(Array.from(account.name)[0]?.toUpperCase() || 'C')}</span><div class="identity-main"><div class="account-name" title="${esc(account.name)}">${esc(account.name)}</div><div class="account-email" title="${esc(account.email || '')}">${esc(account.email || (health === 'connecting' ? t("正在等待官方授权…") : t("连接后显示账号邮箱")))}</div><span class="plan-badge ${account.planType === 'pro' ? 'pro' : ''}">${esc(account.planType ? account.planType.toUpperCase() : t("未连接"))}</span>${isCurrent ? `<span class="desktop-current-badge" title="${t("根据本机保存的登录信息识别")}">${t("桌面端当前账号")}</span>` : ''}${selected}</div></div>${purchase}</td><td>${quotaMarkup(short,t("5 小时额度"))}</td><td>${quotaMarkup(week,t("每周额度"))}</td><td><span class="status-pill ${health}"><span class="status-dot"></span>${account.duplicateOf ? t("重复账号") : statusNames()[health]}</span><div class="last-updated" data-updated="${esc(account.lastUpdatedAt || '')}">${ago(account.lastUpdatedAt)}</div>${account.error ? `<div class="error-text">${esc(message(account.error))}${duplicateMarkup(account)}</div>` : ''}</td><td><div class="row-actions">${action('refresh','refresh',t("刷新额度"),refreshing.has(account.id) ? 'spinning' : '')}${action('edit','edit',t("编辑账号"))}${action('delete','trash',t("移除账号"),'delete')}</div><label class="account-group-picker"><span>${t('分组')}</span><select data-action="move-group" data-id="${esc(account.id)}" aria-label="${esc(t('{name} 的分组', { name: account.name }))}">${groupOptions(account)}</select></label>${switchButton}<div class="account-connect"><button data-action="connect" data-id="${esc(account.id)}">${health === 'connecting' ? t("继续授权") : health === 'disconnected' || health === 'error' ? t("连接账号") : t("重新连接")}</button></div></td></tr>`;
 }
 function accountTableMarkup(items) {
   return `<table class="account-table"><thead><tr><th>${t("账号 / 订阅")}</th><th>${t("5 小时额度")} <span class="subtle">${t("/ 剩余")}</span></th><th>${t("每周额度")} <span class="subtle">${t("/ 剩余")}</span></th><th>${t("账号状态")}</th><th>${t("管理")}</th></tr></thead><tbody>${items.map(rowMarkup).join('')}</tbody></table>`;
@@ -263,16 +266,58 @@ function openAccount(mode='add', account=null) {
   formMode = mode; editingId = account?.id || null;
   $('#account-form').reset(); $('#account-form-error').hidden = true;
   $('#account-name').value = account?.name || ''; $('#account-name').disabled = mode === 'connect';
+  purchaseMode = 'date';
+  $('#purchase-mode').value = purchaseMode;
+  $('#purchase-fields').hidden = mode === 'connect';
+  $('#purchase-fields').disabled = mode === 'connect';
+  setPurchaseInput(account?.purchasedAt);
   $('#login-methods').hidden = mode === 'edit';
   renderAccountForm();
   showModal('#account-dialog');
 }
 function renderAccountForm() {
   const mode = formMode;
-  $('#account-dialog-title').textContent = mode === 'edit' ? t("给账号换个名字") : mode === 'connect' ? t("连接 Codex 账号") : t("连接一个 Codex 账号");
-  $('#account-dialog-description').textContent = mode === 'edit' ? t("用一个好记的名称，区分你的工作账号。") : t("为账号起一个好记的名字，然后通过官方页面登录。");
-  $('#account-submit').innerHTML = mode === 'edit' ? t("保存名称") : `${mode === 'connect' ? t("开始登录") : t("添加并登录")} ${icon('arrow')}`;
+  $('#account-dialog-title').textContent = mode === 'edit' ? t("编辑账号") : mode === 'connect' ? t("连接 Codex 账号") : t("连接一个 Codex 账号");
+  $('#account-dialog-description').textContent = mode === 'edit' ? t("修改备注名称或购入日期，留空可清除购入日期。") : t("为账号起一个好记的名字，然后通过官方页面登录。");
+  $('#account-submit').innerHTML = mode === 'edit' ? t("保存修改") : `${mode === 'connect' ? t("开始登录") : t("添加并登录")} ${icon('arrow')}`;
+  renderPurchasePreview();
 }
+function currentPurchaseValue() {
+  const input = $(purchaseMode === 'date' ? '#purchase-date' : '#purchase-timestamp');
+  if (input.validity.badInput) throw new RangeError('Invalid purchase date');
+  return parsePurchaseInput(input.value, purchaseMode);
+}
+function setPurchaseInput(value) {
+  const calendar = purchaseMode === 'date';
+  $('#purchase-date').hidden = !calendar; $('#purchase-date').disabled = !calendar;
+  $('#purchase-timestamp').hidden = calendar; $('#purchase-timestamp').disabled = calendar;
+  $(calendar ? '#purchase-date' : '#purchase-timestamp').value = purchaseInputValue(value, purchaseMode);
+  renderPurchasePreview();
+}
+function renderPurchasePreview() {
+  const preview = $('#purchase-preview');
+  try {
+    const value = currentPurchaseValue();
+    preview.textContent = value ? t('购入：{time}（UTC+8）', { time: formatPurchaseDate(value) }) : t('留空则不显示购入日期。');
+    preview.classList.remove('invalid');
+  } catch {
+    preview.textContent = t('请选择有效日期，或检查时间戳和所选单位。');
+    preview.classList.add('invalid');
+  }
+}
+$('#purchase-mode').addEventListener('change', event => {
+  try {
+    const value = currentPurchaseValue();
+    purchaseMode = event.target.value;
+    setPurchaseInput(value);
+  } catch {
+    // Allow correcting a pasted timestamp's unit without discarding its text.
+    if (purchaseMode !== 'date' && event.target.value !== 'date') purchaseMode = event.target.value;
+    else event.target.value = purchaseMode;
+    renderPurchasePreview();
+  }
+});
+for (const selector of ['#purchase-date', '#purchase-timestamp']) $(selector).addEventListener('input', renderPurchasePreview);
 $('#account-name').maxLength = 60;
 $('#account-form').addEventListener('submit',async event => {
   event.preventDefault();
@@ -281,11 +326,16 @@ $('#account-form').addEventListener('submit',async event => {
   const button = $('#account-submit'); button.disabled = true; $('#account-form-error').hidden = true;
   let created = false;
   try {
+    let purchasedAt;
+    if (formMode !== 'connect') {
+      try { purchasedAt = currentPurchaseValue(); }
+      catch { throw new Error(t('请选择有效日期，或检查时间戳和所选单位。')); }
+    }
     if (formMode === 'edit') {
-      await api(`/api/accounts/${editingId}`,'PATCH',{name}); $('#account-dialog').close(); toast(t("账号名称已更新"));
+      await api(`/api/accounts/${editingId}`,'PATCH',{name,purchasedAt}); $('#account-dialog').close(); toast(t("账号信息已更新"));
     } else {
       let id = editingId;
-      if (formMode === 'add') { const result = await api('/api/accounts','POST',{name}); id = result.account.id; created = true; }
+      if (formMode === 'add') { const result = await api('/api/accounts','POST',{name,purchasedAt}); id = result.account.id; created = true; }
       const result = await api(`/api/accounts/${id}/login`,'POST',{method});
       $('#account-dialog').close();
       const existingIndex = state.accounts.findIndex(a => a.id === id);
@@ -471,7 +521,7 @@ function makeDemoAccounts() {
     [t("工作账号"),'work@example.com','plus',57,24,12180,356400],
     [t("备用账号"),'backup@example.com','plus',94,82,3120,102000],
     [t("实验室账号"),'lab@example.com','pro',100,51,11100,478800]
-  ].map(([name,email,planType,used,weekly,fiveReset,weekReset],i)=>({id:`demo-${i}`,name,email,planType,status:'connected',error:null,lastUpdatedAt:new Date().toISOString(),createdAt:new Date().toISOString(),rateLimits:[{id:'codex',name:'Codex',primary:{usedPercent:used,windowDurationMins:300,resetsAt:now+fiveReset},secondary:{usedPercent:weekly,windowDurationMins:10080,resetsAt:now+weekReset}}]}));
+  ].map(([name,email,planType,used,weekly,fiveReset,weekReset],i)=>({id:`demo-${i}`,name,email,planType,purchasedAt:i < 3 ? new Date((now - (30 + i * 12) * 86400) * 1000).toISOString() : null,status:'connected',error:null,lastUpdatedAt:new Date().toISOString(),createdAt:new Date().toISOString(),rateLimits:[{id:'codex',name:'Codex',primary:{usedPercent:used,windowDurationMins:300,resetsAt:now+fiveReset},secondary:{usedPercent:weekly,windowDurationMins:10080,resetsAt:now+weekReset}}]}));
 }
 function startDemo() { demoAccounts = makeDemoAccounts(); demo = true; filter = 'all'; search = ''; $('#search').value = ''; render(true); }
 function exitDemo() { demo = false; filter = 'all'; search = ''; $('#search').value = ''; render(true); }

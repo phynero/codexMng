@@ -12,6 +12,7 @@ export class HttpError extends Error {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const stringOrNull = value => typeof value === 'string' ? value.slice(0, 512) : null;
 const finiteOrNull = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+const resetCountOrNull = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const clamp = value => Math.min(100, Math.max(0, value));
 export const DEFAULT_GROUP = 'default';
 function validateGroupName(value) {
@@ -43,6 +44,12 @@ export function normalizeRateLimits(response) {
   }));
 }
 
+function clearQuotaSnapshot(account) {
+  account.rateLimits = [];
+  account.remainingResets = null;
+  account.lastUpdatedAt = null;
+}
+
 export function validateName(value) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 60 || /[\u0000-\u001f\u007f]/.test(value)) {
     throw new HttpError(400, '账号名称须为 1–60 个字符。');
@@ -63,7 +70,7 @@ function publicAccount(account) {
     groupId: account.groupId ?? DEFAULT_GROUP,
     order: account.order ?? 0,
     purchasedAt: account.purchasedAt ?? null,
-    createdAt: account.createdAt, rateLimits: account.rateLimits,
+    createdAt: account.createdAt, rateLimits: account.rateLimits, remainingResets: account.remainingResets,
     login: account.login ? { ...account.login } : null,
   };
 }
@@ -127,6 +134,7 @@ export class AccountManager {
           groupId: this.groups.has(item.groupId) ? item.groupId : DEFAULT_GROUP,
           order: Number.isSafeInteger(item.order) && item.order >= 0 ? item.order : this.accounts.size,
           purchasedAt: normalizePurchasedAt(item.purchasedAt),
+          remainingResets: resetCountOrNull(item.remainingResets),
           lastUpdatedAt: stringOrNull(item.lastUpdatedAt), createdAt: stringOrNull(item.createdAt) ?? new Date().toISOString(), rateLimits,
         });
         await this.prepareHome(item.id);
@@ -206,7 +214,7 @@ export class AccountManager {
     if (this.accounts.size >= 100) throw new HttpError(400, '最多管理 100 个账号。');
     const id = randomUUID();
     const order = Math.max(-1, ...[...this.accounts.values()].map(account => account.order)) + 1;
-    const account = { id, name: validName, purchasedAt: validPurchasedAt, groupId: DEFAULT_GROUP, order, email: null, planType: null, status: 'disconnected', error: null, lastUpdatedAt: null, createdAt: new Date().toISOString(), rateLimits: [], login: null };
+    const account = { id, name: validName, purchasedAt: validPurchasedAt, groupId: DEFAULT_GROUP, order, email: null, planType: null, status: 'disconnected', error: null, lastUpdatedAt: null, createdAt: new Date().toISOString(), rateLimits: [], remainingResets: null, login: null };
     await this.prepareHome(id);
     this.accounts.set(id, account);
     await this.persist();
@@ -293,8 +301,7 @@ export class AccountManager {
       // quota attached to the credentials of the newly selected account.
       if (identity?.email) {
         if (account.email?.toLowerCase() !== identity.email.toLowerCase()) {
-          account.rateLimits = [];
-          account.lastUpdatedAt = null;
+          clearQuotaSnapshot(account);
           account.planType = stringOrNull(identity.planType);
         }
         account.email = stringOrNull(identity.email);
@@ -463,11 +470,14 @@ export class AccountManager {
         account.status = 'error';
         account.error = '此账号不是 ChatGPT 登录，无法读取订阅额度。';
       } else {
-        account.email = stringOrNull(result.account.email);
+        const email = stringOrNull(result.account.email);
+        if (email?.toLowerCase() !== account.email?.toLowerCase()) clearQuotaSnapshot(account);
+        account.email = email;
         account.planType = stringOrNull(result.account.planType);
         const limits = await adapter.request('account/rateLimits/read', {});
         if (!present()) return publicAccount(account);
         account.rateLimits = normalizeRateLimits(limits);
+        account.remainingResets = resetCountOrNull(limits?.rateLimitResetCredits?.availableCount);
         account.planType ||= account.rateLimits.find(bucket => bucket.planType)?.planType ?? null;
         account.lastUpdatedAt = new Date().toISOString();
         account.status = 'connected';
@@ -479,10 +489,7 @@ export class AccountManager {
         account.status = error.authRequired ? 'disconnected' : 'error';
         account.error = error.publicMessage || (error.authRequired ? '登录已失效，请重新登录。' : '读取额度失败，已保留上次数据。请检查网络后刷新。');
         account.duplicateOf = error.duplicateOf ?? null;
-        if (account.duplicateOf) {
-          account.rateLimits = [];
-          account.lastUpdatedAt = null;
-        }
+        if (account.duplicateOf) clearQuotaSnapshot(account);
       }
     }
     if (present()) await this.persist();

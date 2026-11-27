@@ -16,7 +16,7 @@ class FakeAdapter extends EventEmitter {
     this.calls.push([method,params]);
     if(this.fail)throw new Error('private-access-token');
     if(method==='account/read')return {account:this.account};
-    if(method==='account/rateLimits/read')return structuredClone(limits);
+    if(method==='account/rateLimits/read')return structuredClone(this.limits ?? limits);
     if(method==='account/login/start')return params.type==='chatgptDeviceCode'?{loginId:'pending-id',userCode:'ABCD-EFGH',verificationUrl:'https://auth.openai.com/codex/device'}:{loginId:'pending-id',authUrl:'https://auth.openai.com/oauth/authorize?state=test'};
     if(method==='account/login/cancel')return {status:'canceled'};
     throw new Error('Unexpected RPC');
@@ -38,6 +38,38 @@ test('normalization preserves all buckets and treats null usage as unknown',()=>
 test('isolated environment never inherits provider credentials or existing CODEX_HOME',()=>{
   const env=isolatedEnvironment('/tmp/test-home');assert.equal(env.CODEX_HOME,'/tmp/test-home');
   for(const key of ['OPENAI_API_KEY','CODEX_API_KEY','CODEX_ACCESS_TOKEN','OPENAI_BASE_URL','CODEX_THREAD_ID'])assert.equal(env[key],undefined);
+});
+test('account reset count uses the reported total, including zero, and survives offline refreshes and restart', async () => {
+  const f = await fixture();
+  try {
+    const first = await f.manager.add('First');
+    const second = await f.manager.add('Second');
+    assert.equal(first.remainingResets, null);
+    for (const [account, count] of [[first, 3], [second, 0]]) {
+      await f.manager.refresh(account.id);
+      const adapter = f.adapters.get(account.id);
+      adapter.account = { type: 'chatgpt', email: account.name + '@example.com' };
+      adapter.limits = { ...limits, rateLimitResetCredits: { availableCount: count, credits: [] } };
+      assert.equal((await f.manager.refresh(account.id)).remainingResets, count);
+    }
+    const adapter = f.adapters.get(first.id);
+    adapter.fail = true;
+    assert.equal((await f.manager.refresh(first.id)).remainingResets, 3);
+    await f.manager.close();
+    const restored = await new AccountManager(f.opts).init();
+    try {
+      await restored.startup;
+      assert.deepEqual(restored.state().accounts.map(a => a.remainingResets), [3, 0]);
+      const reconnected = f.adapters.get(first.id);
+      reconnected.account = adapter.account;
+      for (const summary of [undefined, null, { availableCount: -1 }, { availableCount: 0.5 }]) {
+        reconnected.limits = { ...limits, rateLimitResetCredits: summary };
+        const account = await restored.refresh(first.id);
+        assert.equal(account.remainingResets, null);
+        assert.equal(account.rateLimits.length, 2);
+      }
+    } finally { await restored.close(); }
+  } finally { await f.cleanup(); }
 });
 test('add, rename, persistence, directory permissions and isolated deletion',async()=>{
   const f=await fixture();try{

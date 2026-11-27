@@ -81,6 +81,8 @@ export const dynamicMessages = {
   '最近重置': 'Next reset',
   '连接账号后显示倒计时': 'Connect an account to see resets',
   '暂无数据': 'No data',
+  '剩余重置次数': 'Resets left',
+  '{count} 次': '{count}',
   '剩余': 'remaining',
   '{period}剩余': '{period} remaining',
   '{time} 重置': 'Resets {time}',

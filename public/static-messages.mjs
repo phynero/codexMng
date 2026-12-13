@@ -1,5 +1,6 @@
 // Static interface copy. Chinese source strings are stable translation keys.
 export const staticMessages = {
+  "购入日期": "Purchase dates",
   "在本机管理 Codex 账号，查看实时额度和重置倒计时。": "Manage your Codex accounts locally, with live usage limits and reset countdowns.",
   "Codex Deck · 账号管理": "Codex Deck · Account Manager",
   "Codex Deck 首页": "Codex Deck home",

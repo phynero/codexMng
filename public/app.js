@@ -35,6 +35,17 @@ let state = { accounts: [], groups: [{ id: DEFAULT_GROUP, name: null }], health:
 let loaded = false, disconnected = false, demo = false, demoAccounts = [], filter = 'all', search = '', sort = 'created';
 let editingId = null, formMode = 'add', loginId = null, deletingId = null, signature = '', fetchPending = false, toastTimer;
 let purchaseMode = 'date';
+const purchaseToggle = $('#show-purchase-dates');
+const purchaseVisibilityKey = 'codex-deck.show-purchase-dates';
+try {
+  purchaseToggle.checked = localStorage.getItem(purchaseVisibilityKey) !== 'false';
+} catch { /* Use the default when browser storage is unavailable. */ }
+purchaseToggle.addEventListener('change', () => {
+  try {
+    localStorage.setItem(purchaseVisibilityKey, String(purchaseToggle.checked));
+  } catch { /* The switch still applies to this page. */ }
+  render(true);
+});
 let desktopAction = null, desktopSubmitting = false, desktopRefreshing = false;
 let groupMode = 'add', editingGroupId = null, deletingGroupId = null, draggingAccountId = null;
 let organizationPending = false, stateRevision = 0;
@@ -165,7 +176,7 @@ function rowMarkup(account, index) {
   const switchDisabled = isCurrent || !desktop?.canSwitch || desktopJobActive(desktop) || desktopSubmitting || (!demo && disconnected);
   const switchTitle = isCurrent ? t("本机已保存此账号的登录信息") : !desktop?.canSwitch ? message(desktop?.reason) || t("桌面客户端暂时不可切换") : t("切换账号并重新启动桌面客户端");
   const switchButton = account.status === 'connected' ? `<div class="account-switch"><button class="switch-account" data-action="activate" data-id="${esc(account.id)}" title="${esc(switchTitle)}" ${switchDisabled ? 'disabled' : ''}>${icon(isCurrent ? 'check' : 'monitor')}${isCurrent ? t("当前账号") : t("切换到桌面端")}</button></div>` : '';
-  const purchase = account.purchasedAt ? `<div class="account-purchase" title="${esc(t('购入：{time}（UTC+8）', { time: purchaseInputValue(account.purchasedAt).replace('T', ' ') }))}">${icon('clock')}<span>${t('购入：{time}', { time: `<time datetime="${esc(account.purchasedAt)}">${esc(formatPurchaseDate(account.purchasedAt))}</time>` })}</span></div>` : '';
+  const purchase = purchaseToggle.checked && account.purchasedAt ? `<div class="account-purchase" title="${esc(t('购入：{time}（UTC+8）', { time: purchaseInputValue(account.purchasedAt).replace('T', ' ') }))}">${icon('clock')}<span>${t('购入：{time}', { time: `<time datetime="${esc(account.purchasedAt)}">${esc(formatPurchaseDate(account.purchasedAt))}</time>` })}</span></div>` : '';
   const resetValue = account.remainingResets == null ? t('暂无数据') : t('{count} 次', { count: account.remainingResets });
   const resets = `<div class="account-resets">${t('剩余重置次数')} <strong>${esc(resetValue)}</strong></div>`;
   const selected = account.rateLimits?.length > 1 ? `<select class="bucket-select" data-account="${esc(account.id)}" aria-label="${esc(t('选择 {name} 的额度类型', { name: account.name }))}">${account.rateLimits.map(b => `<option value="${esc(b.id)}" ${b.id === bucket.id ? 'selected' : ''}>${esc(b.name || b.id)}</option>`).join('')}</select>` : '';

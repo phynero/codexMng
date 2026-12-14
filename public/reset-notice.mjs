@@ -65,7 +65,7 @@ export function bindResetNotice(banner, status) {
     const item = watch?.latest;
     const key = item && noticeKey(item);
     const now = Date.now();
-    const stale = watch?.dataAsOf && now - watch.dataAsOf > 3 * 3600000;
+    const stale = watch?.dataAsOf && (now - watch.dataAsOf > 6 * 3600000 || watch.checkedAt - watch.dataAsOf > 3 * 3600000);
     const time = item && timing(item, now);
     const expected = isResetExpected(item, now);
     const view = JSON.stringify([watch, seen, stale, time, expected, getLanguage()]);
@@ -79,6 +79,7 @@ export function bindResetNotice(banner, status) {
 
     const sync = watch.failed ? t('公告源暂不可用，将自动重试')
       : watch.dataAsOf ? t('公告数据截至 {time}', { time: localTime(watch.dataAsOf) }) : t('正在检查全局重置公告…');
+    const next = watch.nextCheckAt > now ? t('下次检查 {time}', { time: localTime(watch.nextCheckAt) }) : '';
     const credit = `<a href="https://nextreset.org/developers/#dataset-codex" target="_blank" rel="noopener noreferrer">NextReset</a>`;
     const topic = t('Codex 全局额度重置');
     const label = item && t(stages[item.stage]);
@@ -91,7 +92,7 @@ export function bindResetNotice(banner, status) {
     summary.innerHTML = `<strong>${topic}</strong><span>${esc(headline || sync)}</span>
       ${warning && headline ? `<span class="reset-warning">${esc(warning)}</span>` : ''}`;
     meta.innerHTML = `${item ? `<div>${esc(posted)} · ${esc(scope)} · ${link}</div>` : ''}
-      <div>${credit}${item ? ` · r${esc(item.revision)}` : ''} · ${sync}</div>`;
+      <div>${credit}${item ? ` · r${esc(item.revision)}` : ''} · ${sync}${next ? ` · ${next}` : ''}</div>`;
     if (!item || seen === key || item.stage === 'expired') return;
     if (item.published < watch.startedAt && !(targetTime(item) > watch.startedAt)) return;
 

@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/index.mjs';
-import { latestReset, startResetWatch } from '../server/reset-watch.mjs';
+import { latestReset, createResetWatch } from '../server/reset-watch.mjs';
 import { readPrivate, writePrivate } from '../server/credentials.mjs';
 import { isResetExpected, noticeKey, timing } from '../public/reset-notice.mjs';
 import { setLanguage } from '../public/i18n.mjs';
@@ -87,39 +87,87 @@ test('Pacific tomorrow by EOD is a qualified Shanghai deadline, including in sum
   assert.equal(item.stage, 'announced');
 });
 
-test('the watcher caches public notices across service restarts and survives a failed refresh', async t => {
+const fourHours = 4 * 60 * 60_000;
+async function resetFixture(t) {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'deck-reset-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'reset-watch.json');
   const sample = feed({ ...event, evidence: [{ ...announcement, publishedAt: new Date(Date.now() - 60000).toISOString() }] });
   sample.dataAsOf = new Date().toISOString();
+  return { dir, file: path.join(dir, 'reset-watch.json'), sample };
+}
+
+test('only the web check requests the feed, sharing one fetch across tabs and service restarts', async t => {
+  const { dir, file, sample } = await resetFixture(t);
+  let calls = 0;
+  const loadResetFeed = async () => {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 25));
+    return sample;
+  };
   const app = await createApp({ desktop: false, dataDir: dir, pollIntervalMs: 0, health: { codexAvailable: true },
-    resetWatch: true, loadResetFeed: async () => sample });
+    resetWatch: true, loadResetFeed });
   try {
     const url = await app.listen(0);
-    let state;
-    for (let i = 0; i < 30; i++) {
-      state = await (await fetch(url + '/api/state')).json();
-      if (state.resetWatch.checkedAt) break;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    assert.equal(state.resetWatch.latest.url, announcement.sourceUrl);
+    const state = await (await fetch(url + '/api/state')).json();
+    assert.equal(state.resetWatch.nextCheckAt, 0);
+    assert.equal(calls, 0);
     assert.deepEqual(state.accounts, []);
+    const get = async () => (await fetch(url + '/api/reset-watch')).json();
+    const [first, second] = await Promise.all([get(), get()]);
+    assert.deepEqual(first, second);
+    assert.equal(first.latest.url, announcement.sourceUrl);
+    assert.equal(first.nextCheckAt - first.attemptedAt, fourHours);
+    assert.deepEqual(await get(), first);
+    assert.equal(calls, 1);
+    assert.deepEqual((await (await fetch(url + '/api/state')).json()).resetWatch, first);
     assert.equal((await fetch(url + '/data/reset-watch.json')).status, 404);
   } finally { await app.close(); }
   const saved = await readPrivate(file);
+  const cached = await createResetWatch(dir, loadResetFeed);
+  try {
+    assert.deepEqual(await cached.check(), { ...saved, nextCheckAt: saved.attemptedAt + fourHours });
+    assert.equal(calls, 1);
+  } finally { cached.close(); }
+});
+
+test('old caches honor the four-hour interval and a failed check preserves data and retry time', async t => {
+  const { dir, file, sample } = await resetFixture(t);
+  const old = {
+    startedAt: Date.now() - 2 * fourHours, checkedAt: Date.now() - 60 * 60_000,
+    latest: latestReset(sample), dataAsOf: Date.parse(sample.dataAsOf), failed: false,
+  };
   let calls = 0;
   const offline = async () => { calls++; throw new Error('offline'); };
-  const cached = await startResetWatch(dir, offline);
+  await writePrivate(file, old);
+  const cached = await createResetWatch(dir, offline);
+  assert.equal((await cached.check()).nextCheckAt, old.checkedAt + fourHours);
+  assert.equal(calls, 0);
+  cached.close();
+  await writePrivate(file, { ...old, checkedAt: Date.now() - fourHours - 1 });
+  const watch = await createResetWatch(dir, offline);
+  assert.equal(calls, 0);
+  const failed = await watch.check();
+  assert.equal(calls, 1);
+  assert.equal(failed.failed, true);
+  assert.deepEqual(failed.latest, old.latest);
+  assert.equal(failed.nextCheckAt, failed.attemptedAt + fourHours);
+  assert.deepEqual(await watch.check(), failed);
+  watch.close();
+  const afterRestart = await createResetWatch(dir, offline);
+  assert.deepEqual(await afterRestart.check(), failed);
+  assert.equal(calls, 1);
+  afterRestart.close();
+});
+
+test('disabled web checks never load an announcement feed', async t => {
+  const { dir } = await resetFixture(t);
+  let calls = 0;
+  const app = await createApp({ desktop: false, dataDir: dir, pollIntervalMs: 0, health: { codexAvailable: true },
+    resetWatch: false, loadResetFeed: async () => { calls++; } });
   try {
+    const url = await app.listen(0);
+    assert.equal(await (await fetch(url + '/api/reset-watch')).json(), null);
+    assert.equal((await (await fetch(url + '/api/state')).json()).resetWatch, null);
     assert.equal(calls, 0);
-    assert.deepEqual(cached.state(), saved);
-  } finally { cached.close(); }
-  await writePrivate(file, { ...saved, checkedAt: Date.now() - 11 * 60000 });
-  const watch = await startResetWatch(dir, offline);
-  try {
-    assert.equal(calls, 1);
-    assert.equal(watch.state().failed, true);
-    assert.deepEqual(watch.state().latest, saved.latest);
-  } finally { watch.close(); }
+  } finally { await app.close(); }
 });

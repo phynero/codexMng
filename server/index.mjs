@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import { AccountManager, HttpError } from './accounts.mjs';
 import { DesktopController } from './desktop.mjs';
-import { startResetWatch } from './reset-watch.mjs';
+import { createResetWatch } from './reset-watch.mjs';
 
 const projectDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -50,7 +50,7 @@ export async function createApp(options = {}) {
     manager.externalAuthProvider = id => desktop.externalAuth(id);
   }
   await manager.init();
-  const watch = options.resetWatch ? await startResetWatch(manager.dataDir, options.loadResetFeed) : null;
+  const watch = options.resetWatch ? await createResetWatch(manager.dataDir, options.loadResetFeed) : null;
   const state = async () => ({ ...manager.state(), desktop: desktop ? await desktop.state() : null, resetWatch: watch?.state() ?? null });
   const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -66,6 +66,7 @@ export async function createApp(options = {}) {
       if (pathname.startsWith('/api/')) {
         if (req.method === 'GET' && pathname === '/api/service') return json(res, 200, { app: 'codex-account-deck', pid: process.pid, instanceId: process.env.CODEX_MANAGER_INSTANCE_ID ?? null });
         if (req.method === 'GET' && pathname === '/api/state') return json(res, 200, await state());
+        if (req.method === 'GET' && pathname === '/api/reset-watch') return json(res, 200, watch ? await watch.check() : null);
         if (req.method === 'GET' && pathname === '/api/desktop') return json(res, 200, { desktop: desktop ? await desktop.state() : null });
         if (!['POST', 'PATCH', 'DELETE'].includes(req.method)) throw new HttpError(405, '不支持的请求方法。');
         const body = await jsonBody(req);

@@ -23,6 +23,7 @@ export const dynamicMessages = {
   '正在检查全局重置公告…': 'Checking global reset notices…',
   '公告源暂不可用，将自动重试': 'Source unavailable, retrying automatically',
   '公告数据截至 {time}': 'Source updated {time}',
+  '下次检查 {time}': 'Next check {time}',
   '公告数据可能过期': 'Source data may be stale',
   '购入日期（选填）': 'Purchase date (optional)',
   '购入日期输入方式': 'Purchase date input method',

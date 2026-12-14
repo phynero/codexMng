@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readPrivate, writePrivate } from './credentials.mjs';
 
 const FEED = 'https://nextreset.org/api/v1/events.json';
-const INTERVAL = 10 * 60_000;
+const INTERVAL = 4 * 60 * 60_000;
 const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const source = /^https:\/\/(?:x|twitter)\.com\/(?:thsottiaux|OpenAI|OpenAIDevs|OpenAICodex)\/status\/\d+$/i;
 
@@ -63,42 +63,47 @@ async function fetchFeed(signal) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-export async function startResetWatch(dataDir, load = fetchFeed) {
+export async function createResetWatch(dataDir, load = fetchFeed) {
   const file = path.join(dataDir, 'reset-watch.json');
   const cached = await readPrivate(file, { optional: true }).catch(() => null);
-  let state = { startedAt: Date.now(), checkedAt: null, dataAsOf: null, latest: null };
+  let state = { startedAt: Date.now(), checkedAt: null, dataAsOf: null, latest: null, failed: false };
   const saved = cached?.latest;
-  if (Number.isFinite(cached?.startedAt) && Number.isFinite(cached.checkedAt) && Number.isFinite(cached.dataAsOf) &&
+  if (Number.isFinite(cached?.startedAt) && Number.isFinite(cached.attemptedAt ?? cached.checkedAt) &&
       (!saved || (source.test(saved.url) && Array.isArray(saved.plans) && Number.isFinite(saved.published)))) {
-    const { startedAt, checkedAt, dataAsOf, latest } = cached;
-    state = { startedAt, checkedAt, dataAsOf, latest, failed: false };
+    const { startedAt, checkedAt, dataAsOf, latest, attemptedAt = checkedAt, failed = false } = cached;
+    state = { startedAt, checkedAt, dataAsOf, latest, attemptedAt, failed };
   }
-  let timer, request, stopped = false;
-  async function poll() {
+  // The browser requests a check. The server only caches and coalesces requests.
+  const nextCheckAt = () => state.attemptedAt ? state.attemptedAt + INTERVAL : 0;
+  const snapshot = () => ({ ...state, nextCheckAt: nextCheckAt() });
+  let pending, request, closed = false;
+  async function refresh() {
     request = new AbortController();
-    const timeout = setTimeout(() => request.abort(), 12_000);
+    const timeout = setTimeout(() => request.abort(), 10_000);
+    const attemptedAt = Date.now();
     try {
       const feed = await load(request.signal);
-      if (stopped) return;
       const latest = latestReset(feed);
       const dataAsOf = timestamp(feed.dataAsOf);
       if (dataAsOf < state.dataAsOf || (!latest && state.latest)) throw new Error('Incomplete reset feed');
-      const next = { startedAt: state.startedAt, checkedAt: Date.now(), dataAsOf, latest, failed: false };
-      await writePrivate(file, next);
-      state = next;
+      state = { startedAt: state.startedAt, attemptedAt, checkedAt: Date.now(), dataAsOf, latest, failed: false };
     } catch {
-      state = { ...state, failed: true };
+      if (request.signal.aborted && closed) return snapshot();
+      state = { ...state, attemptedAt, failed: true };
     } finally {
       clearTimeout(timeout);
-      if (!stopped) timer = setTimeout(poll, INTERVAL);
     }
+    await writePrivate(file, state).catch(() => console.warn('无法写入重置公告缓存，将继续使用内存缓存。'));
+    return snapshot();
   }
-  // A quick service restart should reuse the previous successful response.
-  const delay = Math.min(INTERVAL, (state.checkedAt ?? 0) + INTERVAL - Date.now());
-  if (delay > 0) timer = setTimeout(poll, delay);
-  else void poll();
   return {
-    state: () => state,
-    close() { stopped = true; clearTimeout(timer); request?.abort(); },
+    state: snapshot,
+    check() {
+      if (pending) return pending;
+      if (closed || Date.now() < nextCheckAt()) return snapshot();
+      pending = refresh().finally(() => { pending = null; });
+      return pending;
+    },
+    close() { closed = true; request?.abort(); },
   };
 }

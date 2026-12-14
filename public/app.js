@@ -93,6 +93,33 @@ async function api(url, method = 'GET', body = {}) {
     throw error;
   } finally { clearTimeout(timer); }
 }
+// Only an open dashboard initiates announcement checks. Account polling reads
+// the shared cache and never needs to wait for the public feed.
+let resetTimer, scheduledFor, resetPending = false, retryAfter = 0;
+function scheduleResetCheck() {
+  const due = state.resetWatch?.nextCheckAt;
+  const next = !demo && !resetPending && Number.isFinite(due) ? Math.max(due, retryAfter) : null;
+  if (next === scheduledFor && (next === null || next > Date.now())) return;
+  clearTimeout(resetTimer);
+  scheduledFor = next;
+  if (next !== null) resetTimer = setTimeout(checkResetNotice, Math.max(0, next - Date.now()));
+}
+async function checkResetNotice() {
+  scheduledFor = null;
+  resetPending = true;
+  try {
+    const watch = await api('/api/reset-watch');
+    state.resetWatch = watch;
+    retryAfter = 0;
+    renderResetNotice(demo ? null : state.resetWatch);
+  } catch {
+    // Local service unavailable. Upstream errors follow the server's four-hour cache.
+    retryAfter = Date.now() + 60_000;
+  } finally {
+    resetPending = false;
+    scheduleResetCheck();
+  }
+}
 async function loadState() {
   if (fetchPending || organizationPending) return;
   fetchPending = true;
@@ -101,6 +128,7 @@ async function loadState() {
     const next = await api('/api/state');
     if (revision !== stateRevision) return;
     state = next;
+    scheduleResetCheck();
     loaded = true; disconnected = false;
     const banner = $('#connection-banner');
     if (state.health.codexAvailable === false) { banner.hidden = false; feedback(banner, '未检测到 Codex CLI。请先安装 Codex CLI，再重新启动本项目；也可设置 CODEX_BIN 指定已有程序的路径。'); }
@@ -539,8 +567,8 @@ function makeDemoAccounts() {
     [t("实验室账号"),'lab@example.com','pro',100,51,11100,478800,null]
   ].map(([name,email,planType,used,weekly,fiveReset,weekReset,remainingResets],i)=>({id:`demo-${i}`,name,email,planType,remainingResets,purchasedAt:i < 3 ? new Date((now - (30 + i * 12) * 86400) * 1000).toISOString() : null,status:'connected',error:null,lastUpdatedAt:new Date().toISOString(),createdAt:new Date().toISOString(),rateLimits:[{id:'codex',name:'Codex',primary:{usedPercent:used,windowDurationMins:300,resetsAt:now+fiveReset},secondary:{usedPercent:weekly,windowDurationMins:10080,resetsAt:now+weekReset}}]}));
 }
-function startDemo() { demoAccounts = makeDemoAccounts(); demo = true; filter = 'all'; search = ''; $('#search').value = ''; render(true); }
-function exitDemo() { demo = false; filter = 'all'; search = ''; $('#search').value = ''; render(true); }
+function startDemo() { demoAccounts = makeDemoAccounts(); demo = true; scheduleResetCheck(); filter = 'all'; search = ''; $('#search').value = ''; render(true); }
+function exitDemo() { demo = false; scheduleResetCheck(); filter = 'all'; search = ''; $('#search').value = ''; render(true); }
 $('#demo-button').addEventListener('click',startDemo); $('#exit-demo').addEventListener('click',exitDemo);
 $('#add-account').addEventListener('click',()=>openAccount());
 $('#search').addEventListener('input',event=>{search=event.target.value.trim().toLowerCase();render();});

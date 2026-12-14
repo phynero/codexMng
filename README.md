@@ -46,6 +46,7 @@
 | 分组展开状态 | 点击分组标题展开或折叠，在同一浏览器中保留上次状态 |
 | 中英文界面 | 首次默认英文，顶部切换 English / 中文，记住当前浏览器的选择 |
 | 重置时间线 | 显示最近即将重置的额度窗口 |
+| 临时全局重置公告 | 后台每 10 分钟检查一次公开记录，新预告及进展显示在首页顶部 |
 | 桌面端切换 | 确认后备份登录、退出客户端、应用账号并重新打开 |
 | 登录恢复 | 恢复最近一次桌面端切换前的登录状态 |
 | 开机自启 | macOS 用户登录后启动，后台服务由系统管理 |
@@ -366,6 +367,14 @@ node server/autostart.mjs uninstall
 
 窗口到期后显示「已到重置时间 · 等待同步」，只有上游的新数据才能确认恢复，不会自行把额度改成 100%。读取失败时保留最近一次成功数据，并显示错误或过期状态。
 
+### 临时全局重置公告
+
+本机服务运行时，每 10 分钟读取一次 [NextReset 公开数据集](https://nextreset.org/developers/#dataset-codex)。请求只获取公开公告，不携带账号、用量或登录凭据，也不调用模型。电脑休眠、断网或上游更新缓慢时会有延迟。读取失败时保留缓存，展开页面顶部的重置状态栏可以查看来源和数据时间。
+
+页面顶部常驻显示最新的全局重置状态。有新预告、改期或正在发放的消息时，红色横幅突出显示预计时间。点击「知道了」后，当前浏览器会记住已读状态，顶部仍保留红色摘要。到达预告时间、公告撤回或确认完成后恢复普通颜色。新进展会再次提醒。公告以 NextReset 标记为已核实且附有原帖的记录为准，过滤猜测、例行刷新和手动重置券。NextReset 是第三方汇总，可能延迟或遗漏。
+
+若公告只写「明天结束前」，页面会注明按美西时间推算的截止时间。预告时间到了仍需等待确认，确认发帖时间也不代表个人账号的到账时间。[OpenAI 的重置说明](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)说明了不同活动的适用范围。公告不会修改本机的额度快照，也不会触发兑换或购买。
+
 ## 切换桌面客户端账号
 
 ### 支持条件
@@ -426,6 +435,7 @@ node server/autostart.mjs uninstall
 ```text
 data/
 ├── accounts.json                 # 分组、账号归属与顺序、备注、购入日期、最近一次额度快照
+├── reset-watch.json              # 最新公开重置公告和检查时间
 ├── accounts/
 │   └── <UUID>/                   # 每条管理记录独立的 CODEX_HOME
 │       ├── config.toml           # 文件凭据存储等隔离配置
@@ -472,6 +482,7 @@ data/
 | `PORT` | `4317` | 网页服务端口；后台 / 自启使用 1–65535 |
 | `CODEX_BIN` | 从 PATH 查找 `codex` | 指定 Codex CLI，可使用绝对路径 |
 | `CODEX_MANAGER_DATA_DIR` | `<项目目录>/data` | 管理账号、缓存和桌面备份的存储目录 |
+| `CODEX_RESET_WATCH` | 启用 | 设为 `0` 可关闭后台的 NextReset 请求和页面提醒，自启模式在安装时保存设置 |
 | `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` | 未设置 | 上游网络代理；也支持小写形式 |
 | `SSL_CERT_FILE` / `SSL_CERT_DIR` | 未设置 | 证书文件或目录 |
 | `NODE_EXTRA_CA_CERTS` / `CODEX_CA_CERTIFICATE` | 未设置 | Node / Codex 额外证书配置 |
@@ -668,7 +679,7 @@ npm run test:cli
 | 方法 | 路径 | 请求 / 返回说明 |
 | --- | --- | --- |
 | `GET` | `/api/service` | 服务标识 `app`、进程 `pid`、实例 `instanceId` |
-| `GET` | `/api/state` | `accounts`、`groups`、`health`、`pollIntervalMs`、`desktop` |
+| `GET` | `/api/state` | `accounts`、`groups`、`health`、`pollIntervalMs`、`desktop`、`resetWatch`（关闭时为 `null`） |
 | `GET` | `/api/desktop` | 返回 `{ desktop }`，包含保存的当前身份、支持情况、阻止原因与任务状态 |
 | `POST` | `/api/accounts` | `{ "name": "账号备注", "purchasedAt": "2026-11-05T02:30:00.000Z" }`；日期可省略或为 `null`；创建记录并返回 `{ account }`，不会自动开始授权 |
 | `PATCH` | `/api/accounts/:id` | `{ "name": "新备注", "purchasedAt": null }`；返回 `{ account }`；日期省略时保留原值，`null` 清除，UTC ISO 字符串更新 |

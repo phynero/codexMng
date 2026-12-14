@@ -26,6 +26,13 @@
     </div>
   </aside>
   <div class="workspace-main">
+    <div class="reset-strip">
+      <div id="reset-notice" role="status" hidden></div>
+      <details id="reset-watch" hidden>
+        <summary></summary>
+        <div class="reset-meta"></div>
+      </details>
+    </div>
     <header class="topbar"><div class="breadcrumbs"><span data-i18n="工作空间">Workspace</span><span>/</span> <strong data-i18n="账号总览">Account overview</strong></div><div class="topbar-right">
       <label class="purchase-toggle"><input type="checkbox" role="switch" id="show-purchase-dates" checked aria-controls="account-content" /><span data-i18n="购入日期">Purchase dates</span></label>
       <label class="language-control"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a17 17 0 0 1 0 18 17 17 0 0 1 0-18Z" /></svg><select id="language-select" aria-label="Interface language" data-i18n-aria-label="界面语言"><option value="en" lang="en">English</option><option value="zh-CN" lang="zh-CN">中文</option></select></label><span class="local-pill"><span class="status-dot green"></span><span data-i18n="仅限本机">Local only</span></span><span class="avatar small">P</span></div></header>

@@ -1,6 +1,7 @@
 import { t, getLanguage, setLanguage, LANGUAGE_KEY, applyTranslations, message, message as localizeMessage } from './i18n.mjs';
 import { remaining, windowLabel, windowPair, isExpired, countdown, accountHealth, nearestResets, formatReset, escapeHtml as esc } from './lib.mjs';
 import { parsePurchaseInput, purchaseInputValue, formatPurchaseDate } from './purchase-date.mjs';
+import { bindResetNotice } from './reset-notice.mjs';
 
 const icons = {
   grip:'<circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/>',
@@ -22,6 +23,7 @@ const icons = {
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.grid}</svg>`;
 const $ = selector => document.querySelector(selector);
+const renderResetNotice = bindResetNotice($('#reset-notice'), $('#reset-watch'));
 function hydrateIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); }); }
 applyTranslations();
 hydrateIcons();
@@ -193,6 +195,7 @@ function groupMarkup(group, items, total) {
 }
 function render(force = false) {
   if (draggingAccountId) return;
+  renderResetNotice(demo ? null : state.resetWatch);
   const list = accounts();
   const key = JSON.stringify([getLanguage(),list,groups(),expandedGroups,organizationPending,filter,search,sort,[...buckets],[...refreshing],demo,list.map(a=>accountHealth(a)),state.desktop,desktopSubmitting,desktopRefreshing,disconnected,loaded]);
   if (!force && signature === key) return;

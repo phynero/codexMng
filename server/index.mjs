@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import { AccountManager, HttpError } from './accounts.mjs';
 import { DesktopController } from './desktop.mjs';
+import { startResetWatch } from './reset-watch.mjs';
 
 const projectDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -49,7 +50,8 @@ export async function createApp(options = {}) {
     manager.externalAuthProvider = id => desktop.externalAuth(id);
   }
   await manager.init();
-  const state = async () => ({ ...manager.state(), desktop: desktop ? await desktop.state() : null });
+  const watch = options.resetWatch ? await startResetWatch(manager.dataDir, options.loadResetFeed) : null;
+  const state = async () => ({ ...manager.state(), desktop: desktop ? await desktop.state() : null, resetWatch: watch?.state() ?? null });
   const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -127,6 +129,7 @@ export async function createApp(options = {}) {
       return `http://127.0.0.1:${server.address().port}`;
     },
     async close() {
+      watch?.close();
       const closed = new Promise(resolve => server.listening ? server.close(resolve) : resolve());
       server.closeIdleConnections?.();
       desktop?.close();
@@ -139,7 +142,7 @@ export async function createApp(options = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let app;
   try {
-    app = await createApp();
+    app = await createApp({ resetWatch: process.env.CODEX_RESET_WATCH !== '0' });
     const url = await app.listen();
     console.log(`Codex 账号管理已启动：${url}`);
     if (!app.manager.health.codexAvailable) console.log('未检测到 Codex CLI，请安装后重启，或通过 CODEX_BIN 指定路径。');

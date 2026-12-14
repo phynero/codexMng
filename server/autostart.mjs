@@ -36,6 +36,7 @@ export function buildDefinition({ nodePath, codexPath, directory = projectDir, d
     PORT: String(port), CODEX_BIN: codexPath, CODEX_MANAGER_DATA_DIR: dataDir, CODEX_MANAGER_INSTANCE_ID: instanceId,
   };
   for (const key of allowedEnvironment) if (typeof env[key] === 'string') environment[key] = env[key];
+  if (env.CODEX_RESET_WATCH === '0') environment.CODEX_RESET_WATCH = '0';
   return {
     Label: LABEL, ProgramArguments: [nodePath, path.join(directory, 'server', 'index.mjs')], WorkingDirectory: directory,
     RunAtLoad: true, KeepAlive: true, ThrottleInterval: 10, ExitTimeOut: 30, ProcessType: 'Background', LimitLoadToSessionType: 'Aqua', Umask: 0o077,
